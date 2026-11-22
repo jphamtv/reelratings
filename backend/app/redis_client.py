@@ -120,3 +120,36 @@ def delete_key(key):
     """Delete a key from Redis"""
     ensure_connection()
     return redis_client.delete(key)
+
+
+KEEPALIVE_KEY = "keepalive:prod"
+
+
+def keepalive():
+    """Write and read back a dedicated keepalive key to keep the free Redis Cloud
+    database active.
+
+    Redis Cloud deletes free databases after ~14 days without any Redis commands
+    reaching them (and may remove "empty" databases), so a persistent keepalive
+    key guards against both. The key is intentionally stored without a TTL.
+    See Redis KB article 34131767970450.
+
+    :return: True if the write was verified by a subsequent read, else False.
+    """
+    ensure_connection()
+    timestamp = datetime.utcnow().isoformat()
+    try:
+        redis_client.set(KEEPALIVE_KEY, timestamp)
+        value = redis_client.get(KEEPALIVE_KEY)
+        if value != timestamp:
+            logger.error(
+                "Redis keepalive verification failed (wrote %s, read %s)",
+                timestamp,
+                value,
+            )
+            return False
+        logger.info("Redis keepalive succeeded at %s", timestamp)
+        return True
+    except redis.exceptions.RedisError as e:
+        logger.error(f"Redis keepalive error: {type(e).__name__}: {str(e)}.")
+        return False

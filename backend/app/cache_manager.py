@@ -7,7 +7,7 @@ import redis
 import redis.exceptions
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from app.redis_client import set_key, ensure_connection, redis_client
+from app.redis_client import set_key, ensure_connection, redis_client, keepalive
 from app.tmdb_api import fetch_trending_movies
 from environs import Env
 from redis.exceptions import LockError
@@ -59,6 +59,16 @@ async def update_trending_movies_cache():
 
 
 """
+Writes a keepalive key to Redis so the free Redis Cloud database is not deleted
+for inactivity. Runs on its own schedule, independent of trending/API traffic.
+"""
+
+
+async def run_redis_keepalive():
+    keepalive()
+
+
+"""
 Initializes and starts the AsyncIOScheduler to periodically update the trending movies cache.
 Returns the initialized scheduler object.
 """
@@ -73,6 +83,17 @@ def start_scheduler():
         name="Update trending movies cache",
         replace_existing=True,
     )
-    logger.info("Scheduler started, cache will update daily at 3:00 AM")
+    # Weekly keepalive write so a quiet week can't trip Redis Cloud's ~14-day
+    # free-tier inactivity deletion (KB 34131767970450).
+    scheduler.add_job(
+        run_redis_keepalive,
+        trigger=CronTrigger(day_of_week="mon", hour=4, minute=0),  # Mondays at 4AM
+        id="redis_keepalive",
+        name="Redis keepalive (prevent free-tier inactivity deletion)",
+        replace_existing=True,
+    )
+    logger.info(
+        "Scheduler started: trending refresh daily at 3:00 AM, Redis keepalive weekly on Mondays at 4:00 AM"
+    )
     scheduler.start()
     return scheduler

@@ -271,8 +271,40 @@ async def get_justwatch_page(justwatch_url):
         return link.find("a")["href"] if link else None
 
 
+def _parse_rt_score_percent(score_obj):
+    """Return the integer percentage from a RottenTomatoes score object, or None.
+
+    RottenTomatoes stores the value as e.g. {"scorePercent": "92%"}. When a
+    score is not yet available the "scorePercent" key is omitted entirely, so a
+    missing or non-numeric value yields None.
+    """
+    if not score_obj:
+        return None
+    raw = score_obj.get("scorePercent")
+    if not raw:
+        return None
+    digits = re.sub(r"[^0-9]", "", str(raw))
+    return int(digits) if digits else None
+
+
+def _rt_state(score_obj, positive_certified, positive, negative):
+    """Map a RottenTomatoes score object to its icon state string, or None.
+
+    `certified`/`sentiment` live alongside `scorePercent`; when a score is
+    unavailable these keys are absent, so a missing `sentiment` yields None.
+    """
+    if not score_obj:
+        return None
+    sentiment = score_obj.get("sentiment")
+    if sentiment == "POSITIVE":
+        return positive_certified if score_obj.get("certified") else positive
+    if sentiment == "NEGATIVE":
+        return negative
+    return None
+
+
 async def get_rottentomatoes_scores(rottentomatoes_url):
-    """Extract Tomotometer and Audience Scores"""
+    """Extract the Tomatometer (critics) and Popcornmeter (audience) scores."""
     if not rottentomatoes_url:
         return None
 
@@ -286,69 +318,37 @@ async def get_rottentomatoes_scores(rottentomatoes_url):
         return None
 
     # Convert data string to dictionary
-    json_data = json.loads(script_tag.string)
+    try:
+        json_data = json.loads(script_tag.string)
+    except (json.JSONDecodeError, TypeError):
+        return None
 
-    # Get the Tomatometer and Audience Score objects
-    tomatometer = json_data["criticsScore"] if "criticsScore" in json_data else None
-    audience_score = (
-        json_data["audienceScore"] if "audienceScore" in json_data else None
-    )
+    critics = json_data.get("criticsScore")
+    audience = json_data.get("audienceScore")
 
-    tomatometer_state = None
-    audience_state = None
+    # RottenTomatoes hides the audience score for some titles; respect that.
+    if json_data.get("hideAudienceScore"):
+        audience = None
 
-    if tomatometer:
-        if "sentiment" not in tomatometer or "score" not in tomatometer:
-            tomatometer_state = None
-        elif (
-            tomatometer["certified"] == True 
-            and tomatometer["sentiment"] == "POSITIVE"
-        ):
-            tomatometer_state = "certified-fresh"
-        elif (
-            tomatometer["certified"] == False and tomatometer["sentiment"] == "POSITIVE"
-        ):
-            tomatometer_state = "fresh"
-        elif (
-            tomatometer["certified"] == False and tomatometer["sentiment"] == "NEGATIVE"
-        ):
-            tomatometer_state = "rotten"
-
-    if audience_score:
-        if "sentiment" not in audience_score or "score" not in audience_score:
-            audience_state = None
-        elif (
-            audience_score["certified"] == True
-            and audience_score["sentiment"] == "POSITIVE"
-        ):
-            audience_state = "verified-hot"
-        elif (
-            audience_score["certified"] == False
-            and audience_score["sentiment"] == "POSITIVE"
-        ):
-            audience_state = "upright"
-        elif (
-            audience_score["certified"] == False
-            and audience_score["sentiment"] == "NEGATIVE"
-        ):
-            audience_state = "spilled"
+    tomatometer = _parse_rt_score_percent(critics)
+    audience_score = _parse_rt_score_percent(audience)
 
     if tomatometer is None and audience_score is None:
         return None
 
     return {
-        "tomatometer": (
-            tomatometer["score"] 
-            if tomatometer and "score" in tomatometer
+        "tomatometer": str(tomatometer) if tomatometer is not None else None,
+        "tomatometer_state": (
+            _rt_state(critics, "certified-fresh", "fresh", "rotten")
+            if tomatometer is not None
             else None
         ),
-        "tomatometer_state": tomatometer_state,
-        "audience_score": (
-            audience_score["score"]
-            if audience_score and "score" in audience_score
+        "audience_score": str(audience_score) if audience_score is not None else None,
+        "audience_state": (
+            _rt_state(audience, "verified-hot", "upright", "spilled")
+            if audience_score is not None
             else None
         ),
-        "audience_state": audience_state,
     }
 
 
