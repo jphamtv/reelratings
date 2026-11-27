@@ -9,6 +9,8 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from app.redis_client import set_key, ensure_connection, redis_client, keepalive
 from app.tmdb_api import fetch_trending_movies
+from app.imdb_ratings import refresh_imdb_ratings
+from app.utils.healthchecks import ping_healthcheck
 from environs import Env
 from redis.exceptions import LockError
 
@@ -41,8 +43,11 @@ async def update_trending_movies_cache():
             logging.info("Acquired lock for trending movies update")
             try:
                 movies = await fetch_trending_movies(TMDB_API_KEY)
+                if not movies:
+                    raise ValueError("TMDB returned no trending movies")
                 set_key("trending_movies", movies)
                 logging.info("Trending movies cache updated successfully")
+                await ping_healthcheck("trending-refresh")
             except Exception as e:
                 logging.error(
                     f"Error updating trending movies cache: {type(e).__name__}: {str(e)}."
@@ -65,7 +70,8 @@ for inactivity. Runs on its own schedule, independent of trending/API traffic.
 
 
 async def run_redis_keepalive():
-    keepalive()
+    if keepalive():
+        await ping_healthcheck("redis-keepalive")
 
 
 """
@@ -83,6 +89,15 @@ def start_scheduler():
         name="Update trending movies cache",
         replace_existing=True,
     )
+    # Hourly check; refresh_imdb_ratings only downloads once the file is ~20h
+    # old (about once a day), so a failed download is retried the next hour.
+    scheduler.add_job(
+        refresh_imdb_ratings,
+        trigger=CronTrigger(minute=30),  # Every hour at :30
+        id="refresh_imdb_ratings",
+        name="Refresh IMDb ratings dataset",
+        replace_existing=True,
+    )
     # Weekly keepalive write so a quiet week can't trip Redis Cloud's ~14-day
     # free-tier inactivity deletion (KB 34131767970450).
     scheduler.add_job(
@@ -93,7 +108,7 @@ def start_scheduler():
         replace_existing=True,
     )
     logger.info(
-        "Scheduler started: trending refresh daily at 3:00 AM, Redis keepalive weekly on Mondays at 4:00 AM"
+        "Scheduler started: IMDb ratings check hourly at :30, trending refresh daily at 3:00 AM, Redis keepalive weekly on Mondays at 4:00 AM"
     )
     scheduler.start()
     return scheduler

@@ -15,6 +15,7 @@ from environs import Env
 from bs4 import BeautifulSoup
 from unidecode import unidecode
 from app.utils.similar_utils import similar
+from app.imdb_ratings import lookup_imdb_rating
 
 env = Env()
 env.read_env()
@@ -153,9 +154,9 @@ async def get_commonsense_info(title, year, media_type):
     # Remove apostrophes (don't replace with hyphens)
     slug = slug.replace("'", "")
     # Replace spaces and other special characters with hyphens
-    slug = re.sub(r'[^a-z0-9]+', '-', slug)
+    slug = re.sub(r"[^a-z0-9]+", "-", slug)
     # Remove leading/trailing hyphens
-    slug = slug.strip('-')
+    slug = slug.strip("-")
 
     # Construct direct URL based on media type
     if media_type.lower() == "movie":
@@ -178,7 +179,7 @@ async def get_commonsense_info(title, year, media_type):
     if year_element:
         year_text = year_element.get_text().strip()
         # Extract 4-digit year from date text (e.g., "February 14, 1931" → 1931)
-        year_match = re.search(r'\b(19|20)\d{2}\b', year_text)
+        year_match = re.search(r"\b(19|20)\d{2}\b", year_text)
         if year_match:
             page_year = int(year_match.group())
 
@@ -194,7 +195,7 @@ async def get_commonsense_info(title, year, media_type):
     if rating_element:
         rating_text = rating_element.text.strip()
         # Extract just the age number (e.g., "age 14+" -> "14+")
-        age_match = re.search(r'(\d+\+?)', rating_text)
+        age_match = re.search(r"(\d+\+?)", rating_text)
         if age_match:
             rating = age_match.group(1)
 
@@ -208,31 +209,55 @@ async def get_commonsense_info(title, year, media_type):
 
 
 async def get_imdb_rating(imdb_id):
-    """Extract IMDb rating and Metascore via OMDb API"""
+    """IMDb rating from IMDb's official daily dataset, Metascore from OMDb.
+
+    OMDb's IMDb ratings lag weeks behind for new releases, so it is only used
+    for the rating when the dataset has no entry (or isn't loaded yet).
+    """
     if not imdb_id:
         return None
 
+    dataset_entry = lookup_imdb_rating(imdb_id)
+    omdb_data = await fetch_omdb(imdb_id)
+
+    imdb_rating = dataset_entry["rating"] if dataset_entry else None
+    if imdb_rating is None and omdb_data:
+        imdb_rating = _omdb_value(omdb_data.get("imdbRating"))
+
+    return {
+        "imdb_rating": imdb_rating,
+        "metascore": _omdb_value(omdb_data.get("Metascore")) if omdb_data else None,
+    }
+
+
+def _omdb_value(value):
+    return value if value and value != "N/A" else None
+
+
+async def fetch_omdb(imdb_id):
+    """Fetch a title from the OMDb API. Returns the JSON dict or None."""
     if not OMDB_API_KEY:
         logging.error("OMDB_API_KEY not set")
         return None
 
-    url = f"https://www.omdbapi.com/?i={imdb_id}&apikey={OMDB_API_KEY}"
     try:
         async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.get(url)
+            response = await client.get(
+                "https://www.omdbapi.com/",
+                params={"i": imdb_id, "apikey": OMDB_API_KEY},
+            )
             response.raise_for_status()
             data = response.json()
     except Exception as exc:
-        logging.error(f"OMDb API Error: {exc}")
+        logging.error(f"OMDb API Error: {type(exc).__name__}: {exc}")
         return None
 
-    imdb_rating = data.get("imdbRating")
-    metascore = data.get("Metascore")
-
-    return {
-        "imdb_rating": imdb_rating if imdb_rating != "N/A" else None,
-        "metascore": metascore if metascore != "N/A" else None,
-    }
+    # OMDb reports failures (bad key, daily limit reached, unknown ID) as
+    # HTTP 200 with Response: "False".
+    if data.get("Response") == "False":
+        logging.warning(f"OMDb API Error for {imdb_id}: {data.get('Error')}")
+        return None
+    return data
 
 
 async def get_boxofficemojo_url(imdb_id):
@@ -381,10 +406,12 @@ def _extract_watchlist_movies(soup):
             # Parse "Title (Year)" format using regex
             match = re.match(r"(.+?)\s*\((\d{4})\)$", item_name)
             if match:
-                movies.append({
-                    "title": match.group(1).strip(),
-                    "year": match.group(2),
-                })
+                movies.append(
+                    {
+                        "title": match.group(1).strip(),
+                        "year": match.group(2),
+                    }
+                )
     return movies
 
 
@@ -404,7 +431,9 @@ async def scrape_letterboxd_watchlist(username):
     soup = await make_letterboxd_request(base_url)
 
     if soup is None:
-        return {"error": "Unable to fetch watchlist. Please check the username and try again."}
+        return {
+            "error": "Unable to fetch watchlist. Please check the username and try again."
+        }
 
     # Check if the page is a 404 (username not found)
     if soup.find("h1", string="404 Page not found"):
@@ -447,5 +476,7 @@ async def scrape_letterboxd_watchlist(username):
     if not movies:
         return {"error": "Could not extract movie data from watchlist."}
 
-    logging.info(f"Successfully scraped {len(movies)} movies from {username}'s watchlist")
+    logging.info(
+        f"Successfully scraped {len(movies)} movies from {username}'s watchlist"
+    )
     return {"movies": movies}

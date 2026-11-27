@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import redis
 import traceback
@@ -16,6 +17,7 @@ from app.tmdb_api import (
     fetch_actor_movies,
 )
 from app.data_collection import scrape_letterboxd_watchlist
+from app.imdb_ratings import refresh_imdb_ratings, get_imdb_ratings_status
 
 # Version declaration
 __version__ = "2.0.3"
@@ -28,6 +30,10 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
+
+# httpx logs every request URL at INFO, which would write API keys sent as
+# query params (e.g. OMDb's apikey) to the server logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # Initialize environment variables
 env = Env()
@@ -66,6 +72,10 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup_event():
+    # Load IMDb ratings in the background so startup isn't delayed. Until it
+    # finishes, get_imdb_rating falls back to OMDb.
+    app.state.imdb_refresh_task = asyncio.create_task(refresh_imdb_ratings())
+
     if ENVIRONMENT == "production":
         # Only import scheduler in production to avoid dependency issues in development
         from app.cache_manager import start_scheduler
@@ -81,6 +91,12 @@ async def startup_event():
 def shutdown_event():
     if app.state.scheduler:
         app.state.scheduler.shutdown()
+
+
+@app.get("/api/status/imdb")
+async def imdb_ratings_status() -> dict:
+    """How fresh the IMDb ratings dataset is, and the last refresh error."""
+    return get_imdb_ratings_status()
 
 
 @app.get("/api/trending")
