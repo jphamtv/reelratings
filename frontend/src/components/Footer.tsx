@@ -5,27 +5,26 @@ import letterboxdIcon from "../assets/img/letterboxd_icon.svg";
 import styles from "./Footer.module.css";
 
 interface FooterProps {
-  showToggle?: boolean;
-  onLetterboxdClick?: () => void;
+  onLetterboxdClick: () => void;
 }
 
-const Footer: React.FC<FooterProps> = ({ showToggle = true, onLetterboxdClick }) => {
+const Footer: React.FC<FooterProps> = ({ onLetterboxdClick }) => {
   const { theme, toggleTheme } = useTheme();
   const themeIcon = theme === "light" ? darkModeIcon : lightModeIcon;
   return (
     <footer>
       <div className={styles.footerContainer}>
-        <p className={styles.copyright}>© 2025 ReelRatings</p>
-        {showToggle && (
-          <div className={styles.buttonContainer}>
-            <button onClick={onLetterboxdClick} className={styles.toggleButton}>
-              <img src={letterboxdIcon} className={styles.themeIcon} alt="Letterboxd Watchlist" />
-            </button>
-            <button onClick={toggleTheme} className={styles.toggleButton}>
-              <img src={themeIcon} className={styles.themeIcon} alt="Toggle Theme" />
-            </button>
-          </div>
-        )}
+        <p className={styles.copyright}>
+          © {new Date().getFullYear()} ReelRatings
+        </p>
+        <div className={styles.buttonContainer}>
+          <button onClick={onLetterboxdClick} className={styles.toggleButton}>
+            <img src={letterboxdIcon} className={styles.themeIcon} alt="Letterboxd Watchlist" />
+          </button>
+          <button onClick={toggleTheme} className={styles.toggleButton}>
+            <img src={themeIcon} className={styles.themeIcon} alt="Toggle Theme" />
+          </button>
+        </div>
       </div>
     </footer>
   );

@@ -14,6 +14,8 @@ const Layout: React.FC = () => {
   const { setSearchValue } = useSearch();
   const { theme } = useTheme();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  // The home page has its own hero with the logo and search bar.
+  const isHomePage = location.pathname === "/";
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -39,14 +41,20 @@ const Layout: React.FC = () => {
   };
 
   return (
-    <div>
-      <Header onLogoClick={handleLogoClick} />
-      <SearchBar
-        className={`${styles.searchContainer} ${theme === "dark" ? styles.darkTheme : ""}`}
-      />
-      <main>
+    <div className={styles.layout}>
+      {isHomePage ? (
         <Outlet />
-      </main>
+      ) : (
+        <>
+          <Header onLogoClick={handleLogoClick} />
+          <SearchBar
+            className={`${styles.searchContainer} ${theme === "dark" ? styles.darkTheme : ""}`}
+          />
+          <main>
+            <Outlet />
+          </main>
+        </>
+      )}
       <Footer onLetterboxdClick={handleLetterboxdClick} />
       <LetterboxdModal isOpen={isModalOpen} onClose={handleModalClose} />
     </div>

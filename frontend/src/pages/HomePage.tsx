@@ -5,7 +5,6 @@ import { useSearch } from "../hooks/useSearch";
 import { fetchTrendingMovies } from "../services/api";
 import MovieGrid from "../components/MovieGrid";
 import SearchBar from "../components/SearchBar";
-import Footer from "../components/Footer";
 import reelRatingsLogo from "../assets/img/reelratings_logo_yellow.svg";
 import styles from "./HomePage.module.css";
 
@@ -121,7 +120,6 @@ const HomePage: React.FC = () => {
                 <MovieGrid movies={trendingMovies} showPosters={showPosters} />
               </div>
             </main>
-            <Footer showToggle={false} />
           </>
         )}
       </div>

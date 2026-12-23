@@ -16,8 +16,8 @@ const App: React.FC = () => {
         <SearchProvider>
           <ThemeProvider>
             <Routes>
-              <Route path="/" element={<HomePage />} />
               <Route element={<Layout />}>
+                <Route path="/" element={<HomePage />} />
                 <Route path="/search" element={<SearchPage />} />
                 <Route path="/watchlist" element={<WatchlistPage />} />
                 <Route
