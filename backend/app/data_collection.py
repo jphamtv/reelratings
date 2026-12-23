@@ -273,12 +273,33 @@ async def get_box_office_amounts(imdb_id):
         if soup is None:
             return None
 
-        # Locate the span element that contains the Box Office amounts
-        span_elements = soup.find_all("span", class_="a-size-medium a-text-bold")
-        dollar_amounts = [span.get_text(strip=True) for span in span_elements]
-        return dollar_amounts
+        return _parse_box_office_amounts(soup)
     else:
         return None
+
+
+def _parse_box_office_amounts(soup):
+    """Return [domestic, international, worldwide] (missing ones as "–"), or
+    None if the page has no totals.
+
+    Each total is a div.mojo-hero-total with a label ("Domestic (56.1%)",
+    "Worldwide (all releases)") and a value. Figures are matched by label,
+    not position, because the page lists Worldwide first.
+    """
+    totals = {}
+    for total in soup.select("div.mojo-hero-total"):
+        label = total.select_one(".mojo-hero-total-label")
+        value = total.select_one(".mojo-hero-total-value")
+        if not label or not value:
+            continue
+        label_text = label.get_text(" ", strip=True).lower()
+        for key in ("domestic", "international", "worldwide"):
+            if label_text.startswith(key):
+                totals[key] = value.get_text(strip=True)
+
+    if "worldwide" not in totals:
+        return None
+    return [totals.get(key, "–") for key in ("domestic", "international", "worldwide")]
 
 
 async def get_justwatch_page(justwatch_url):

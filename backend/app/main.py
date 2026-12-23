@@ -16,7 +16,7 @@ from app.tmdb_api import (
     fetch_director_movies,
     fetch_actor_movies,
 )
-from app.data_collection import scrape_letterboxd_watchlist
+from app.data_collection import scrape_letterboxd_watchlist, get_box_office_amounts
 from app.imdb_ratings import refresh_imdb_ratings, get_imdb_ratings_status
 
 # Version declaration
@@ -231,6 +231,24 @@ async def letterboxd_watchlist(username: str) -> dict:
         raise HTTPException(status_code=500, detail="Error fetching Letterboxd watchlist")
 
 
+async def _repair_cached_box_office(cached_key: str, cached_data: dict) -> None:
+    """Re-fetch box office amounts for entries cached while the scraper was
+    broken. It returned an empty list when Box Office Mojo changed its markup
+    (the current scraper returns None or three values), and older films stay
+    cached for up to a year, so they'd otherwise keep showing no box office."""
+    try:
+        external_data = cached_data.get("external_data") or {}
+        if external_data.get("box_office_amounts") != []:
+            return
+        imdb_id = cached_data["tmdb_data"].get("imdb_id")
+        external_data["box_office_amounts"] = (
+            await get_box_office_amounts(imdb_id) if imdb_id else None
+        )
+        set_key(cached_key, cached_data)
+    except Exception as e:
+        logging.error(f"Error repairing cached box office: {type(e).__name__}: {e}")
+
+
 @app.get("/api/details/{tmdb_id}/{media_type}")
 async def title_details(tmdb_id: str, media_type: str) -> dict:
     cached_key = f"details_{tmdb_id}_{media_type}"
@@ -238,6 +256,7 @@ async def title_details(tmdb_id: str, media_type: str) -> dict:
 
     if cached_data:
         logging.info("Fetched from redis cache")
+        await _repair_cached_box_office(cached_key, cached_data)
         return cached_data
 
     try:

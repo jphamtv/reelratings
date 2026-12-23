@@ -9,7 +9,7 @@ const BoxOfficeAmounts: React.FC<BoxOfficeAmountsProps> = ({
   boxOfficeMojoUrl,
   amounts,
 }) => {
-  if (amounts[2] === "–" || !boxOfficeMojoUrl) return null;
+  if (!amounts[2] || amounts[2] === "–" || !boxOfficeMojoUrl) return null;
 
   return (
     <div className={styles.boxOfficeContainer}>
