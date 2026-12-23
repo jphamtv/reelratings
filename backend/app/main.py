@@ -252,7 +252,11 @@ async def _repair_cached_box_office(cached_key: str, cached_data: dict) -> None:
 @app.get("/api/details/{tmdb_id}/{media_type}")
 async def title_details(tmdb_id: str, media_type: str) -> dict:
     cached_key = f"details_{tmdb_id}_{media_type}"
-    cached_data = get_key(cached_key)
+    try:
+        cached_data = get_key(cached_key)
+    except redis.exceptions.RedisError as e:
+        logging.error(f"Redis read failed, fetching live: {type(e).__name__}: {e}")
+        cached_data = None
 
     if cached_data:
         logging.info("Fetched from redis cache")
@@ -298,7 +302,12 @@ async def title_details(tmdb_id: str, media_type: str) -> dict:
 
         result_data = {"tmdb_data": tmdb_data, "external_data": external_data_model}
 
-        set_key(cached_key, result_data)
+        # A failed cache write shouldn't discard details we already have
+        try:
+            set_key(cached_key, result_data)
+        except redis.exceptions.RedisError as e:
+            logging.error(f"Redis write failed: {type(e).__name__}: {e}")
+
         logging.info("Fetched from external_data.py")
         return result_data
     except Exception as e:
